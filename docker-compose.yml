@@ -1,0 +1,103 @@
+# docker-compose.yml
+version: '3.8'
+
+services:
+  # База данных PostgreSQL
+  db:
+    image: postgres:15-alpine
+    container_name: deribit_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: deribit_prices
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Redis для Celery
+  redis:
+    image: redis:7-alpine
+    container_name: deribit_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Основное приложение FastAPI
+  app:
+    build: .
+    container_name: deribit_app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:password@db:5432/deribit_prices
+      REDIS_URL: redis://redis:6379/0
+      DERIBIT_API_URL: https://test.deribit.com/api/v2
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./app:/app/app
+    restart: unless-stopped
+
+  # Celery worker для периодических задач
+  celery_worker:
+    build: .
+    container_name: deribit_celery_worker
+    depends_on:
+      - redis
+      - db
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:password@db:5432/deribit_prices
+      REDIS_URL: redis://redis:6379/0
+      DERIBIT_API_URL: https://test.deribit.com/api/v2
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    volumes:
+      - ./app:/app/app
+    command: >
+      sh -c "sleep 10 &&
+             celery -A app.celery_app worker --loglevel=info"
+    restart: unless-stopped
+
+  # Celery beat для планирования задач
+  celery_beat:
+    build: .
+    container_name: deribit_celery_beat
+    depends_on:
+      - redis
+      - db
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:password@db:5432/deribit_prices
+      REDIS_URL: redis://redis:6379/0
+      DERIBIT_API_URL: https://test.deribit.com/api/v2
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    volumes:
+      - ./app:/app/app
+    command: >
+      sh -c "sleep 10 &&
+             celery -A app.celery_app beat --loglevel=info"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
