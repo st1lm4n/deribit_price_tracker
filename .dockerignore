@@ -1,0 +1,27 @@
+# .dockerignore
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv
+.env
+.git
+.gitignore
+README.md
+docker-compose.yml
+Dockerfile
+*.sqlite3
+celerybeat-schedule
+*.log
+*.pid
+.coverage
+htmlcov/
+.tox/
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
